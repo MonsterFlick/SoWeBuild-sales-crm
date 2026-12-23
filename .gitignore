@@ -11,6 +11,7 @@
 
 # local secrets & prerequisites (never commit)
 crm-preq/
+SoWeBuild-sales-crm-preq/
 .env
 .env*.local
 
