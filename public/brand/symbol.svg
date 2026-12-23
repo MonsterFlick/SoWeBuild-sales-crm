@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+      <linearGradient id="sym-b1" x1="10" y1="6" x2="46" y2="58" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#9333EA" />
+        <stop offset="52%" stop-color="#7C3AED" />
+        <stop offset="100%" stop-color="#5B21B6" />
+      </linearGradient>
+      <linearGradient id="sym-b2" x1="27" y1="28" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#A78BFA" />
+        <stop offset="55%" stop-color="#7C3AED" />
+        <stop offset="100%" stop-color="#4C1D95" />
+      </linearGradient>
+      <linearGradient id="sym-bevel" x1="34" y1="7" x2="12" y2="57" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.42" />
+        <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04" />
+      </linearGradient>
+    </defs>
+  
+    <path d="M 32.46 8.01 Q 33.35 6.00 35.55 6.00 L 44.15 6.00 Q 46.35 6.00 45.46 8.01 L 24.24 55.99 Q 23.35 58.00 21.15 58.00 L 12.55 58.00 Q 10.35 58.00 11.24 55.99 Z" fill="url(#sym-b1)" />
+    <path d="M 33.47 7.93 Q 33.80 7.20 34.60 7.20 L 35.70 7.20 Q 36.50 7.20 36.17 7.93 L 14.73 56.07 Q 14.40 56.80 13.60 56.80 L 12.50 56.80 Q 11.70 56.80 12.03 56.07 Z" fill="url(#sym-bevel)" />
+    <path d="M 39.73 30.01 Q 40.62 28.00 42.82 28.00 L 51.42 28.00 Q 53.62 28.00 52.73 30.01 L 41.24 55.99 Q 40.35 58.00 38.15 58.00 L 29.55 58.00 Q 27.35 58.00 28.24 55.99 Z" fill="url(#sym-b2)" />
+  
+</svg>
