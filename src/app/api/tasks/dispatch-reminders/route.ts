@@ -88,46 +88,51 @@ export async function POST(req: NextRequest) {
     ).length;
 
     const priorityColor =
+      task.priority === "high" ? 0xdc2626 : 0x140e24;
+    const priText =
       task.priority === "high"
-        ? 0xdc2626
+        ? "HIGH"
         : task.priority === "medium"
-        ? 0x7c3aed
-        : 0x059669;
-    const dot =
-      task.priority === "high" ? "🔴" : task.priority === "medium" ? "🟣" : "🟢";
+        ? "MED "
+        : "LOW ";
+    const timeStr = new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    })
+      .format(new Date(task.due_at))
+      .toUpperCase()
+      .padEnd(8, " ");
+    const subTag = totalSubs > 0 ? ` [${doneSubs}/${totalSubs}]` : "";
+    const shortTitle =
+      (task.title + subTag).length > 28
+        ? `${(task.title + subTag).slice(0, 27)}…`
+        : task.title + subTag;
+
+    const table = [
+      "TIME      PRI   TASK",
+      "--------  ----  ----------------------------",
+      `${timeStr}  ${priText}  ${shortTitle}`,
+    ].join("\n");
+
+    const descParts = [`\`\`\`txt\n${table}\n\`\`\``];
+    if (task.description) {
+      descParts.push(`> ${task.description.replace(/\n/g, "\n> ")}`);
+    }
+    descParts.push(
+      `\`${formatDateTimeIST(task.due_at)}\`  ·  [Open CRM](https://sales.sowebuild.in/tasks)`
+    );
 
     const ok = await sendDiscordEmbed(webhookUrl, {
       username: "SoWeBuild Tasks",
       embeds: [
         {
-          title: `${dot} Reminder: ${task.title}`,
+          title: `Task Reminder`,
           url: "https://sales.sowebuild.in/tasks",
-          description: task.description
-            ? `> ${task.description.replace(/\n/g, "\n> ")}`
-            : "Tap the title above to open your task list.",
           color: priorityColor,
-          fields: [
-            {
-              name: "Due (IST)",
-              value: `\`${formatDateTimeIST(task.due_at)}\``,
-              inline: true,
-            },
-            {
-              name: "Priority",
-              value: `**${String(task.priority).toUpperCase()}**`,
-              inline: true,
-            },
-            ...(totalSubs > 0
-              ? [
-                  {
-                    name: "Checklist",
-                    value: `**${doneSubs}/${totalSubs}** done`,
-                    inline: true,
-                  },
-                ]
-              : []),
-          ],
-          footer: { text: "SoWeBuild Sales CRM  ·  Task Reminder" },
+          description: descParts.join("\n"),
+          footer: { text: "SoWeBuild Tasks · Reminder" },
           timestamp: new Date().toISOString(),
         },
       ],

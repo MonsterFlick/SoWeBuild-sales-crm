@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/session";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import { formatDateTimeIST, getIstDateString } from "@/lib/domain/constants";
+import { getIstDateString } from "@/lib/domain/constants";
 
 function formatNiceDate(dateKey: string): string {
   const [y, m, d] = dateKey.split("-").map(Number);
@@ -18,32 +18,59 @@ function formatNiceDate(dateKey: string): string {
 function formatTimeOnly(iso: string): string {
   return new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata",
-    hour: "numeric",
+    hour: "2-digit",
     minute: "2-digit",
     hour12: true,
   })
     .format(new Date(iso))
-    .toUpperCase();
+    .toUpperCase()
+    .padEnd(8, " ");
 }
 
-function priorityDot(priority: string): string {
-  if (priority === "high") return "🔴";
-  if (priority === "medium") return "🟣";
-  return "🟢";
+function formatShortDateTime(iso: string): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+  })
+    .format(new Date(iso))
+    .padEnd(8, " ");
 }
 
-function formatTaskLine(t: {
-  title: string;
-  due_at: string;
-  priority: string;
-  subtasks?: Array<{ is_done: boolean }>;
-}) {
-  const dot = priorityDot(t.priority);
-  const time = formatTimeOnly(t.due_at);
-  const totalSubs = t.subtasks?.length ?? 0;
-  const doneSubs = t.subtasks?.filter((s) => s.is_done).length ?? 0;
-  const subText = totalSubs > 0 ? `  ·  Checklist: ${doneSubs}/${totalSubs}` : "";
-  return `${dot} **${t.title}**\n    ↳ \`${time} IST\`${subText}`;
+function priLabel(priority: string): string {
+  if (priority === "high") return "HIGH";
+  if (priority === "medium") return "MED ";
+  return "LOW ";
+}
+
+function truncate(str: string, max: number): string {
+  const clean = str.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max - 1)}…`;
+}
+
+function buildCodeTable(
+  tasks: Array<{ title: string; due_at: string; priority: string; subtasks?: Array<{ is_done: boolean }> }>,
+  mode: "time" | "date" = "time",
+  maxRows = 12
+): string {
+  if (tasks.length === 0) return "";
+  const colHeader = mode === "date" ? "DATE    " : "TIME    ";
+  const lines = [
+    `${colHeader}  PRI   TASK`,
+    "--------  ----  ----------------------------",
+  ];
+  for (const t of tasks.slice(0, maxRows)) {
+    const stamp = mode === "date" ? formatShortDateTime(t.due_at) : formatTimeOnly(t.due_at);
+    const totalSubs = t.subtasks?.length ?? 0;
+    const doneSubs = t.subtasks?.filter((s) => s.is_done).length ?? 0;
+    const suffix = totalSubs > 0 ? ` [${doneSubs}/${totalSubs}]` : "";
+    lines.push(`${stamp}  ${priLabel(t.priority)}  ${truncate(t.title + suffix, 28)}`);
+  }
+  if (tasks.length > maxRows) {
+    lines.push(`... +${tasks.length - maxRows} more in CRM`);
+  }
+  return `\`\`\`txt\n${lines.join("\n")}\n\`\`\``;
 }
 
 export async function POST(req: NextRequest) {
@@ -127,121 +154,65 @@ export async function POST(req: NextRequest) {
   let embed: Record<string, unknown>;
 
   if (digestType === "morning") {
-    const todayList =
-      dueTodayPending.length > 0
-        ? dueTodayPending.slice(0, 12).map(formatTaskLine).join("\n\n")
-        : "No pending tasks scheduled for today.";
-
-    const fields: Array<Record<string, unknown>> = [
-      {
-        name: "Today's Pending",
-        value: `**${dueTodayPending.length}**`,
-        inline: true,
-      },
-      {
-        name: "Overdue",
-        value: `**${overdueTasks.length}**`,
-        inline: true,
-      },
-      {
-        name: "Tomorrow",
-        value: `**${tomorrowTasks.length}**`,
-        inline: true,
-      },
-      {
-        name: "─────────────────────────",
-        value: todayList.slice(0, 1020),
-        inline: false,
-      },
-    ];
-
-    if (overdueTasks.length > 0) {
-      fields.push({
-        name: `Overdue Tasks (${overdueTasks.length})`,
-        value: overdueTasks
-          .slice(0, 8)
-          .map(
-            (t) =>
-              `${priorityDot(t.priority)} **${t.title}**\n    ↳ \`Was ${formatDateTimeIST(t.due_at)}\``
-          )
-          .join("\n\n")
-          .slice(0, 1020),
-        inline: false,
-      });
+    const sections: string[] = [];
+    if (dueTodayPending.length > 0) {
+      sections.push(buildCodeTable(dueTodayPending, "time"));
+    } else if (overdueTasks.length === 0) {
+      sections.push(`All clear for **${niceToday}** — no pending tasks.`);
     }
 
+    if (overdueTasks.length > 0) {
+      sections.push(`**Overdue (${overdueTasks.length})**\n${buildCodeTable(overdueTasks, "date", 8)}`);
+    }
+
+    sections.push(
+      `\`${dueTodayPending.length} Pending\`  \`${overdueTasks.length} Overdue\`  \`${tomorrowTasks.length} Tomorrow\`  ·  [Open CRM](https://sales.sowebuild.in/tasks)`
+    );
+
     embed = {
-      title: `Good Morning, Om  ·  ${niceToday}`,
+      title: `Morning Brief · ${niceToday}`,
       url: "https://sales.sowebuild.in/tasks",
-      description:
-        dueTodayPending.length > 0
-          ? `Here is your game plan for today. Tap the title above to open your task list.`
-          : `Your schedule is clear today. Enjoy the focus time!`,
-      color: 0x7c3aed,
-      fields,
-      footer: { text: "SoWeBuild Sales CRM  ·  8:00 AM Morning Briefing" },
+      color: overdueTasks.length > 0 ? 0xdc2626 : 0x140e24,
+      description: sections.join("\n").slice(0, 4000),
+      footer: { text: "SoWeBuild Tasks · 8:00 AM Digest" },
       timestamp: new Date().toISOString(),
     };
   } else {
-    const pendingList =
-      dueTodayPending.length > 0
-        ? dueTodayPending.slice(0, 10).map(formatTaskLine).join("\n\n")
-        : "All of today's tasks are completed!";
+    const sections: string[] = [];
 
-    const nextDayList =
-      tomorrowTasks.length > 0
-        ? tomorrowTasks.slice(0, 10).map(formatTaskLine).join("\n\n")
-        : "Nothing scheduled for tomorrow yet.";
+    if (doneToday.length > 0) {
+      sections.push(
+        `**Completed Today (${doneToday.length})**\n\`\`\`txt\n${doneToday
+          .slice(0, 8)
+          .map((t) => `[OK]  ${truncate(t.title, 36)}`)
+          .join("\n")}\n\`\`\``
+      );
+    }
+
+    if (dueTodayPending.length > 0) {
+      sections.push(
+        `**Still Pending (${dueTodayPending.length})**\n${buildCodeTable(dueTodayPending, "time", 8)}`
+      );
+    }
+
+    if (tomorrowTasks.length > 0) {
+      sections.push(
+        `**Tomorrow · ${niceTomorrow} (${tomorrowTasks.length})**\n${buildCodeTable(tomorrowTasks, "time", 8)}`
+      );
+    } else {
+      sections.push(`*No tasks scheduled for ${niceTomorrow} yet.*`);
+    }
+
+    sections.push(
+      `\`${doneToday.length} Done\`  \`${dueTodayPending.length} Pending\`  \`${tomorrowTasks.length} Tomorrow\`  ·  [Open CRM](https://sales.sowebuild.in/tasks)`
+    );
 
     embed = {
-      title: `End-of-Day Summary  ·  ${niceToday}`,
+      title: `Night Summary · ${niceToday}`,
       url: "https://sales.sowebuild.in/tasks",
-      description:
-        dueTodayPending.length === 0
-          ? `Great work today! Everything on your list is wrapped up.`
-          : `Here is how today went and what is lined up for **${niceTomorrow}**.`,
-      color: dueTodayPending.length === 0 ? 0x059669 : 0xd97706,
-      fields: [
-        {
-          name: "Completed",
-          value: `**${doneToday.length}**`,
-          inline: true,
-        },
-        {
-          name: "Still Pending",
-          value: `**${dueTodayPending.length}**`,
-          inline: true,
-        },
-        {
-          name: "Tomorrow",
-          value: `**${tomorrowTasks.length}**`,
-          inline: true,
-        },
-        ...(doneToday.length > 0
-          ? [
-              {
-                name: `Completed Today (${doneToday.length})`,
-                value: doneToday
-                  .slice(0, 10)
-                  .map((t) => `✅ ~~${t.title}~~`)
-                  .join("\n")
-                  .slice(0, 1020),
-                inline: false,
-              },
-            ]
-          : []),
-        {
-          name: `Still Pending (${dueTodayPending.length})`,
-          value: pendingList.slice(0, 1020),
-          inline: false,
-        },
-        {
-          name: `Up Next  ·  ${niceTomorrow} (${tomorrowTasks.length})`,
-          value: nextDayList.slice(0, 1020),
-          inline: false,
-        },
-      ],
-      footer: { text: "SoWeBuild Sales CRM  ·  9:00 PM Night Summary" },
+      color: dueTodayPending.length === 0 ? 0x059669 : 0x140e24,
+      description: sections.join("\n").slice(0, 4000),
+      footer: { text: "SoWeBuild Tasks · 9:00 PM Digest" },
       timestamp: new Date().toISOString(),
     };
   }
