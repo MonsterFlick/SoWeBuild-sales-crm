@@ -57,10 +57,10 @@ export async function GET() {
         .order("full_name", { ascending: true }),
       supabase
         .from("crm_tasks")
-        .select("id, title, due_at, priority, status, reminder_preset")
+        .select("id, title, due_at, priority, status, reminder_preset, tags")
         .eq("owner_id", user.id)
         .in("status", ["pending", "in_progress"])
-        .order("due_at", { ascending: true })
+        .order("due_at", { ascending: true, nullsFirst: false })
         .limit(6),
       supabase.from("crm_verticals").select("id, name, rate"),
       supabase.from("crm_leads").select("vertical_id, status").limit(5000),

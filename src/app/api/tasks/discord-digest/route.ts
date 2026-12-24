@@ -131,22 +131,25 @@ export async function POST(req: NextRequest) {
 
   const dueTodayPending = tasks.filter(
     (t) =>
+      t.due_at &&
       getIstDateString(new Date(t.due_at)) === todayKey &&
       ["pending", "in_progress"].includes(t.status)
   );
   const overdueTasks = tasks.filter(
     (t) =>
+      t.due_at &&
       new Date(t.due_at).getTime() < todayStart.getTime() &&
       ["pending", "in_progress"].includes(t.status)
   );
   const doneToday = tasks.filter(
     (t) =>
       t.status === "done" &&
-      (getIstDateString(new Date(t.due_at)) === todayKey ||
+      ((t.due_at && getIstDateString(new Date(t.due_at)) === todayKey) ||
         (t.completed_at && getIstDateString(new Date(t.completed_at)) === todayKey))
   );
   const tomorrowTasks = tasks.filter(
     (t) =>
+      t.due_at &&
       getIstDateString(new Date(t.due_at)) === tomorrowKey &&
       ["pending", "in_progress"].includes(t.status)
   );

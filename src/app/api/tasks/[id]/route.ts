@@ -12,9 +12,10 @@ import {
 const patchTaskSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   description: z.string().trim().max(2000).nullable().optional(),
-  due_at: z.string().optional(),
+  due_at: z.string().nullable().optional(),
   priority: z.enum(["low", "medium", "high"]).optional(),
   status: z.enum(["pending", "in_progress", "done", "cancelled"]).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
   reminder_preset: z
     .enum([
       "none",
@@ -71,25 +72,34 @@ export async function PATCH(
   if (parsed.data.priority !== undefined) {
     updates.priority = parsed.data.priority;
   }
+  if (parsed.data.tags !== undefined) {
+    updates.tags = Array.from(
+      new Set(parsed.data.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))
+    );
+  }
   if (parsed.data.status !== undefined) {
     updates.status = parsed.data.status;
     updates.completed_at =
       parsed.data.status === "done" ? new Date().toISOString() : null;
   }
 
-  const nextDue = parsed.data.due_at
-    ? new Date(parsed.data.due_at).toISOString()
-    : existing.due_at;
+  let nextDue: string | null = existing.due_at;
+  if (parsed.data.due_at !== undefined) {
+    nextDue = parsed.data.due_at
+      ? new Date(parsed.data.due_at).toISOString()
+      : null;
+    updates.due_at = nextDue;
+  }
+
   const nextPreset = (parsed.data.reminder_preset ??
     existing.reminder_preset) as ReminderPreset;
 
-  if (parsed.data.due_at !== undefined) updates.due_at = nextDue;
   if (parsed.data.reminder_preset !== undefined) {
     updates.reminder_preset = nextPreset;
   }
   if (parsed.data.recurrence_type !== undefined) {
-    updates.recurrence_type = parsed.data.recurrence_type;
-    if (parsed.data.recurrence_type !== "weekly") {
+    updates.recurrence_type = nextDue ? parsed.data.recurrence_type : "none";
+    if (updates.recurrence_type !== "weekly") {
       updates.recurrence_days = [];
     }
   }
@@ -102,11 +112,15 @@ export async function PATCH(
     parsed.data.reminder_preset !== undefined ||
     parsed.data.custom_reminder_at !== undefined
   ) {
-    updates.reminder_at = computeReminderAt(
-      nextDue,
-      nextPreset,
-      parsed.data.custom_reminder_at ?? existing.reminder_at
-    );
+    updates.reminder_at = nextDue
+      ? computeReminderAt(
+          nextDue,
+          nextPreset,
+          parsed.data.custom_reminder_at ?? existing.reminder_at
+        )
+      : nextPreset === "custom" && parsed.data.custom_reminder_at
+      ? new Date(parsed.data.custom_reminder_at).toISOString()
+      : null;
     updates.reminder_sent_at = null;
   }
 
@@ -121,13 +135,14 @@ export async function PATCH(
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  // Auto-spawn next occurrence when a recurring task is completed
+  // Auto-spawn next occurrence when a recurring task with a due date is completed
   let spawnedTaskId: string | null = null;
   const effectiveRecurrence = (updated.recurrence_type ?? "none") as RecurrenceType;
   if (
     parsed.data.status === "done" &&
     existing.status !== "done" &&
-    effectiveRecurrence !== "none"
+    effectiveRecurrence !== "none" &&
+    updated.due_at
   ) {
     const nextDueIso = computeNextRecurrenceDue(
       updated.due_at,
@@ -150,6 +165,7 @@ export async function PATCH(
           due_at: nextDueIso,
           priority: updated.priority,
           status: "pending",
+          tags: updated.tags ?? [],
           reminder_preset: nextPresetSpawn,
           reminder_at: nextReminderAt,
           recurrence_type: effectiveRecurrence,
@@ -161,7 +177,6 @@ export async function PATCH(
 
       if (spawned?.id) {
         spawnedTaskId = spawned.id;
-        // Clone subtasks unchecked into the next occurrence
         const { data: oldSubs } = await supabase
           .from("crm_task_subtasks")
           .select("title, position")

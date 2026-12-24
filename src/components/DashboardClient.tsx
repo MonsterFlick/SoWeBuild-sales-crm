@@ -38,9 +38,10 @@ interface FounderDashboardData {
   upcoming_tasks: Array<{
     id: string;
     title: string;
-    due_at: string;
+    due_at: string | null;
     priority: string;
     status: string;
+    tags?: string[];
   }>;
   by_vertical: Array<{
     name: string;
@@ -213,7 +214,9 @@ export function DashboardClient({ user }: { user: ShellUser }) {
               ) : (
                 <div className="space-y-2">
                   {data.upcoming_tasks.map((t) => {
-                    const overdue = new Date(t.due_at).getTime() < Date.now();
+                    const overdue =
+                      Boolean(t.due_at) &&
+                      new Date(t.due_at as string).getTime() < Date.now();
                     return (
                       <Link
                         key={t.id}
@@ -230,7 +233,7 @@ export function DashboardClient({ user }: { user: ShellUser }) {
                             }`}
                           >
                             <Clock className="h-3 w-3" />
-                            {formatDateTimeIST(t.due_at)}
+                            {t.due_at ? formatDateTimeIST(t.due_at) : "No date"}
                             {overdue ? " · Overdue" : ""}
                           </p>
                         </div>
