@@ -154,9 +154,7 @@ export function TasksClient({ user }: { user: ShellUser }) {
   const [search, setSearch] = useState("");
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
   const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
-  const [selectMode, setSelectMode] = useState(false);
   const [newSubtaskText, setNewSubtaskText] = useState<Record<string, string>>({});
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   // Calendar state
   const [calMonth, setCalMonth] = useState(() => {
@@ -515,7 +513,6 @@ export function TasksClient({ user }: { user: ShellUser }) {
   async function deleteTask(taskId: string) {
     const prevTasks = allTasks;
     setAllTasks((curr) => curr.filter((t) => t.id !== taskId));
-    setSelectedIds((prev) => prev.filter((id) => id !== taskId));
     try {
       const res = await fetch(`/api/tasks/${taskId}`, { method: "DELETE" });
       if (!res.ok) {
@@ -527,39 +524,6 @@ export function TasksClient({ user }: { user: ShellUser }) {
     } catch {
       setAllTasks(prevTasks);
       setError("Network error deleting task.");
-    }
-  }
-
-  async function handleBulkDelete(deleteCompleted = false) {
-    const prevTasks = allTasks;
-    if (deleteCompleted) {
-      setAllTasks((curr) => curr.filter((t) => t.status !== "done"));
-    } else {
-      const idSet = new Set(selectedIds);
-      setAllTasks((curr) => curr.filter((t) => !idSet.has(t.id)));
-    }
-    const idsToDelete = [...selectedIds];
-    setSelectedIds([]);
-    setSelectMode(false);
-    try {
-      const res = await fetch("/api/tasks/bulk", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          deleteCompleted ? { delete_completed: true } : { task_ids: idsToDelete }
-        ),
-      });
-      if (!res.ok) {
-        setAllTasks(prevTasks);
-        setError("Bulk delete failed.");
-        return;
-      }
-      showToast(
-        deleteCompleted ? "Cleared all completed tasks." : "Deleted selected tasks."
-      );
-    } catch {
-      setAllTasks(prevTasks);
-      setError("Network error during bulk delete.");
     }
   }
 
@@ -730,17 +694,12 @@ export function TasksClient({ user }: { user: ShellUser }) {
     { id: "all", label: "All" },
     { id: "today", label: "Today" },
     { id: "overdue", label: "Overdue" },
-    { id: "no_date", label: "No Date" },
+    { id: "no_date", label: "Unscheduled" },
     { id: "pending", label: "Pending" },
     { id: "in_progress", label: "In Progress" },
     { id: "done", label: "Done" },
     { id: "high", label: "High Priority" },
   ];
-
-  const completedCount = useMemo(
-    () => allTasks.filter((t) => t.status === "done").length,
-    [allTasks]
-  );
 
   function renderTaskCard(task: TaskItem) {
     const isDone = task.status === "done";
@@ -748,7 +707,6 @@ export function TasksClient({ user }: { user: ShellUser }) {
       Boolean(task.due_at) &&
       new Date(task.due_at as string).getTime() < Date.now() &&
       !["done", "cancelled"].includes(task.status);
-    const isSelected = selectedIds.includes(task.id);
     const totalSubs = task.subtasks.length;
     const doneSubs = task.subtasks.filter((s) => s.is_done).length;
     const isExpanded = Boolean(expandedTasks[task.id]);
@@ -757,9 +715,7 @@ export function TasksClient({ user }: { user: ShellUser }) {
       <div
         key={task.id}
         className={`rounded-2xl border bg-surface transition-colors ${
-          isSelected
-            ? "border-violet-500 ring-2 ring-violet-200"
-            : isDone
+          isDone
             ? "border-hairline-light opacity-75"
             : isOverdue
             ? "border-danger-border"
@@ -768,35 +724,18 @@ export function TasksClient({ user }: { user: ShellUser }) {
       >
         {/* Compact Collapsible Header Row */}
         <div className="flex items-start gap-3 p-3.5 sm:p-4">
-          {selectMode ? (
-            <button
-              type="button"
-              onClick={() =>
-                setSelectedIds((prev) =>
-                  isSelected
-                    ? prev.filter((id) => id !== task.id)
-                    : [...prev, task.id]
-                )
-              }
-              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-violet-400 bg-surface"
-              title="Select task"
-            >
-              {isSelected && <Check className="h-3.5 w-3.5 text-violet-700" />}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => toggleTaskDone(task)}
-              className="mt-0.5 shrink-0 text-violet-700"
-              title={isDone ? "Mark pending" : "Mark done"}
-            >
-              {isDone ? (
-                <CheckCircle2 className="h-5 w-5 text-mint" />
-              ) : (
-                <Circle className="h-5 w-5 text-muted hover:text-violet-700" />
-              )}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => toggleTaskDone(task)}
+            className="mt-0.5 shrink-0 text-violet-700"
+            title={isDone ? "Mark pending" : "Mark done"}
+          >
+            {isDone ? (
+              <CheckCircle2 className="h-5 w-5 text-mint" />
+            ) : (
+              <Circle className="h-5 w-5 text-muted hover:text-violet-700" />
+            )}
+          </button>
 
           {/* Clickable title + meta to expand/collapse task */}
           <button
@@ -823,7 +762,7 @@ export function TasksClient({ user }: { user: ShellUser }) {
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-paper px-2 py-0.5 font-mono text-[10px] text-charcoal">
                 <Clock className="h-3 w-3" />
-                {task.due_at ? formatDateTimeIST(task.due_at) : "No date"}
+                {task.due_at ? formatDateTimeIST(task.due_at) : "Unscheduled"}
               </span>
               {totalSubs > 0 && (
                 <span className="rounded-full bg-paper px-2 py-0.5 font-mono text-[10px] font-semibold text-violet-700">
@@ -877,17 +816,18 @@ export function TasksClient({ user }: { user: ShellUser }) {
             className="mt-0.5 shrink-0 rounded-lg p-1 text-muted hover:bg-paper hover:text-violet-700"
             title={isExpanded ? "Collapse task" : "Expand task"}
           >
-            {isExpanded ? (
-              <ChevronDown className="h-4 w-4 text-violet-700" />
-            ) : (
-              <ChevronRight className="h-4 w-4" />
-            )}
+            <ChevronDown
+              className={`h-4 w-4 transition-transform duration-300 ease-out ${
+                isExpanded ? "rotate-0 text-violet-700" : "-rotate-90"
+              }`}
+            />
           </button>
         </div>
 
-        {/* Expanded Body */}
-        {isExpanded && (
-          <div className="space-y-3 border-t border-hairline-light px-4 pb-4 pt-3">
+        {/* Smooth Collapsible Body */}
+        <div className="swb-collapse" data-open={isExpanded}>
+          <div>
+            <div className="space-y-3 border-t border-hairline-light px-4 pb-4 pt-3">
             {task.reminder_preset !== "none" && (
               <span className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 text-[10px] font-semibold text-violet-700">
                 <Bell className="h-3 w-3" />
@@ -985,7 +925,8 @@ export function TasksClient({ user }: { user: ShellUser }) {
               </button>
             </div>
           </div>
-        )}
+          </div>
+        </div>
       </div>
     );
   }
@@ -1145,65 +1086,6 @@ export function TasksClient({ user }: { user: ShellUser }) {
         </div>
       )}
 
-      {/* Bulk / Select Action Bar */}
-      {(selectMode || selectedIds.length > 0 || completedCount > 0 || tasks.length > 0) && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-paper px-3.5 py-2 text-xs">
-          <span className="font-semibold text-charcoal">
-            {selectMode
-              ? `${selectedIds.length} task(s) selected`
-              : `${tasks.length} task(s)`}
-          </span>
-          <div className="flex items-center gap-2">
-            {selectMode ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectMode(false);
-                    setSelectedIds([]);
-                  }}
-                  className="font-semibold text-muted hover:text-ink"
-                >
-                  Cancel
-                </button>
-                {selectedIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => handleBulkDelete(false)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-danger-border bg-danger-bg px-2.5 py-1 font-semibold text-danger"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    Delete Selected
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                {tasks.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectMode(true)}
-                    className="rounded-lg border border-hairline bg-surface px-2.5 py-1 font-semibold text-charcoal hover:bg-lilac hover:text-violet-700"
-                  >
-                    Select
-                  </button>
-                )}
-                {completedCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => handleBulkDelete(true)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 py-1 font-semibold text-charcoal hover:border-danger-border hover:text-danger"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    Clear Completed
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
       {loading ? (
         <div className="space-y-3">
           {Array.from({ length: 3 }).map((_, i) => (
@@ -1226,36 +1108,41 @@ export function TasksClient({ user }: { user: ShellUser }) {
               const doneCount = items.filter((i) => i.status === "done").length;
               const heading =
                 dateKey === NO_DATE_KEY
-                  ? "No Date / Anytime"
+                  ? "Unscheduled"
                   : formatIstDateHeading(dateKey, todayKey);
               return (
                 <section key={dateKey} className="swb-card overflow-hidden">
                   <button
+                    type="button"
                     onClick={() =>
                       setExpandedDates((p) => ({ ...p, [dateKey]: !isExpanded }))
                     }
                     className="flex w-full items-center justify-between gap-3 bg-paper/70 px-4 py-3 text-left hover:bg-lilac/50"
                   >
                     <div className="flex items-center gap-2">
-                      {isExpanded ? (
-                        <ChevronDown className="h-4 w-4 text-violet-700" />
-                      ) : (
-                        <ChevronRight className="h-4 w-4 text-muted" />
-                      )}
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform duration-300 ease-out ${
+                          isExpanded ? "rotate-0 text-violet-700" : "-rotate-90 text-muted"
+                        }`}
+                      />
                       <span className="text-sm font-bold text-ink">{heading}</span>
                       <span className="rounded-full bg-lilac px-2 py-0.5 font-mono text-[10px] font-bold text-violet-700">
                         {doneCount}/{items.length}
                       </span>
                     </div>
-                    <span className="font-mono text-[11px] text-muted">
-                      {dateKey === NO_DATE_KEY ? "backlog" : dateKey}
-                    </span>
+                    {dateKey !== NO_DATE_KEY && (
+                      <span className="font-mono text-[11px] text-muted">
+                        {dateKey}
+                      </span>
+                    )}
                   </button>
-                  {isExpanded && (
-                    <div className="space-y-3 p-3.5 sm:p-4">
-                      {items.map((t) => renderTaskCard(t))}
+                  <div className="swb-collapse" data-open={isExpanded}>
+                    <div>
+                      <div className="space-y-3 p-3.5 sm:p-4">
+                        {items.map((t) => renderTaskCard(t))}
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </section>
               );
             })}
@@ -1581,7 +1468,7 @@ export function TasksClient({ user }: { user: ShellUser }) {
                         : "border-hairline bg-surface text-charcoal hover:bg-lilac"
                     }`}
                   >
-                    {!hasDueDate ? "No Date (On)" : "No Date / Anytime"}
+                    {!hasDueDate ? "No Due Date (On)" : "No Due Date"}
                   </button>
                 </div>
 
