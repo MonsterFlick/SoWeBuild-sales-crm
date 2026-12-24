@@ -153,7 +153,8 @@ export function TasksClient({ user }: { user: ShellUser }) {
   const [tagFilter, setTagFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
-  const [expandedTaskDesc, setExpandedTaskDesc] = useState<Record<string, boolean>>({});
+  const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
+  const [selectMode, setSelectMode] = useState(false);
   const [newSubtaskText, setNewSubtaskText] = useState<Record<string, string>>({});
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -481,81 +482,157 @@ export function TasksClient({ user }: { user: ShellUser }) {
   }
 
   async function toggleTaskDone(task: TaskItem) {
+    const prevTasks = allTasks;
     const nextStatus: TaskStatus = task.status === "done" ? "pending" : "done";
-    const res = await fetch(`/api/tasks/${task.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: nextStatus }),
-    });
-    if (res.ok) {
+    // Optimistic update — instant 0ms feedback, zero refresh flash
+    setAllTasks((curr) =>
+      curr.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t))
+    );
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (!res.ok) {
+        setAllTasks(prevTasks);
+        setError("Could not update task status.");
+        return;
+      }
       const data = await res.json().catch(() => ({}));
-      showToast(
-        nextStatus === "done"
-          ? data.next_task_id
-            ? "Marked done! Next repeat task scheduled."
-            : "Marked done!"
-          : "Reopened task."
-      );
-      fetchTasks(true);
+      if (nextStatus === "done" && data.next_task_id) {
+        showToast("Marked done! Next repeat task scheduled.");
+        fetchTasks(true);
+      } else {
+        showToast(nextStatus === "done" ? "Marked done!" : "Reopened task.");
+      }
+    } catch {
+      setAllTasks(prevTasks);
+      setError("Network error updating task.");
     }
   }
 
   async function deleteTask(taskId: string) {
-    const res = await fetch(`/api/tasks/${taskId}`, { method: "DELETE" });
-    if (res.ok) {
-      setSelectedIds((prev) => prev.filter((id) => id !== taskId));
+    const prevTasks = allTasks;
+    setAllTasks((curr) => curr.filter((t) => t.id !== taskId));
+    setSelectedIds((prev) => prev.filter((id) => id !== taskId));
+    try {
+      const res = await fetch(`/api/tasks/${taskId}`, { method: "DELETE" });
+      if (!res.ok) {
+        setAllTasks(prevTasks);
+        setError("Could not delete task.");
+        return;
+      }
       showToast("Task deleted.");
-      fetchTasks(true);
+    } catch {
+      setAllTasks(prevTasks);
+      setError("Network error deleting task.");
     }
   }
 
   async function handleBulkDelete(deleteCompleted = false) {
-    const res = await fetch("/api/tasks/bulk", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        deleteCompleted ? { delete_completed: true } : { task_ids: selectedIds }
-      ),
-    });
-    if (res.ok) {
-      setSelectedIds([]);
+    const prevTasks = allTasks;
+    if (deleteCompleted) {
+      setAllTasks((curr) => curr.filter((t) => t.status !== "done"));
+    } else {
+      const idSet = new Set(selectedIds);
+      setAllTasks((curr) => curr.filter((t) => !idSet.has(t.id)));
+    }
+    const idsToDelete = [...selectedIds];
+    setSelectedIds([]);
+    setSelectMode(false);
+    try {
+      const res = await fetch("/api/tasks/bulk", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          deleteCompleted ? { delete_completed: true } : { task_ids: idsToDelete }
+        ),
+      });
+      if (!res.ok) {
+        setAllTasks(prevTasks);
+        setError("Bulk delete failed.");
+        return;
+      }
       showToast(
         deleteCompleted ? "Cleared all completed tasks." : "Deleted selected tasks."
       );
-      fetchTasks(true);
+    } catch {
+      setAllTasks(prevTasks);
+      setError("Network error during bulk delete.");
     }
   }
 
   async function toggleSubtask(taskId: string, sub: Subtask) {
-    const res = await fetch(`/api/tasks/${taskId}/subtasks`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subtask_id: sub.id, is_done: !sub.is_done }),
-    });
-    if (res.ok) fetchTasks(true);
+    const prevTasks = allTasks;
+    const nextDone = !sub.is_done;
+    // Optimistic toggle — instant 0ms feedback
+    setAllTasks((curr) =>
+      curr.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              subtasks: t.subtasks.map((s) =>
+                s.id === sub.id ? { ...s, is_done: nextDone } : s
+              ),
+            }
+          : t
+      )
+    );
+    try {
+      const res = await fetch(`/api/tasks/${taskId}/subtasks`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subtask_id: sub.id, is_done: nextDone }),
+      });
+      if (!res.ok) setAllTasks(prevTasks);
+    } catch {
+      setAllTasks(prevTasks);
+    }
   }
 
   async function addSubtask(taskId: string) {
     const text = (newSubtaskText[taskId] ?? "").trim();
     if (!text) return;
+    setNewSubtaskText((prev) => ({ ...prev, [taskId]: "" }));
     const res = await fetch(`/api/tasks/${taskId}/subtasks`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: text }),
     });
     if (res.ok) {
-      setNewSubtaskText((prev) => ({ ...prev, [taskId]: "" }));
-      fetchTasks(true);
+      const data = await res.json();
+      if (data.subtask) {
+        setAllTasks((curr) =>
+          curr.map((t) =>
+            t.id === taskId
+              ? { ...t, subtasks: [...t.subtasks, data.subtask] }
+              : t
+          )
+        );
+      }
     }
   }
 
   async function deleteSubtask(taskId: string, subtaskId: string) {
-    const res = await fetch(`/api/tasks/${taskId}/subtasks`, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subtask_id: subtaskId }),
-    });
-    if (res.ok) fetchTasks(true);
+    const prevTasks = allTasks;
+    setAllTasks((curr) =>
+      curr.map((t) =>
+        t.id === taskId
+          ? { ...t, subtasks: t.subtasks.filter((s) => s.id !== subtaskId) }
+          : t
+      )
+    );
+    try {
+      const res = await fetch(`/api/tasks/${taskId}/subtasks`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subtask_id: subtaskId }),
+      });
+      if (!res.ok) setAllTasks(prevTasks);
+    } catch {
+      setAllTasks(prevTasks);
+    }
   }
 
   async function handleSendDigest(type: "morning" | "evening") {
@@ -674,12 +751,12 @@ export function TasksClient({ user }: { user: ShellUser }) {
     const isSelected = selectedIds.includes(task.id);
     const totalSubs = task.subtasks.length;
     const doneSubs = task.subtasks.filter((s) => s.is_done).length;
-    const showDesc = Boolean(expandedTaskDesc[task.id]);
+    const isExpanded = Boolean(expandedTasks[task.id]);
 
     return (
       <div
         key={task.id}
-        className={`rounded-2xl border bg-surface p-4 ${
+        className={`rounded-2xl border bg-surface transition-colors ${
           isSelected
             ? "border-violet-500 ring-2 ring-violet-200"
             : isDone
@@ -689,11 +766,28 @@ export function TasksClient({ user }: { user: ShellUser }) {
             : "border-hairline"
         }`}
       >
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex shrink-0 flex-col items-center gap-2">
+        {/* Compact Collapsible Header Row */}
+        <div className="flex items-start gap-3 p-3.5 sm:p-4">
+          {selectMode ? (
             <button
+              type="button"
+              onClick={() =>
+                setSelectedIds((prev) =>
+                  isSelected
+                    ? prev.filter((id) => id !== task.id)
+                    : [...prev, task.id]
+                )
+              }
+              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-violet-400 bg-surface"
+              title="Select task"
+            >
+              {isSelected && <Check className="h-3.5 w-3.5 text-violet-700" />}
+            </button>
+          ) : (
+            <button
+              type="button"
               onClick={() => toggleTaskDone(task)}
-              className="text-violet-700 hover:scale-105"
+              className="mt-0.5 shrink-0 text-violet-700"
               title={isDone ? "Mark pending" : "Mark done"}
             >
               {isDone ? (
@@ -702,23 +796,20 @@ export function TasksClient({ user }: { user: ShellUser }) {
                 <Circle className="h-5 w-5 text-muted hover:text-violet-700" />
               )}
             </button>
-            <input
-              type="checkbox"
-              checked={isSelected}
-              onChange={() =>
-                setSelectedIds((prev) =>
-                  isSelected
-                    ? prev.filter((id) => id !== task.id)
-                    : [...prev, task.id]
-                )
-              }
-              title="Select for bulk delete"
-              className="h-3.5 w-3.5 accent-violet-600 cursor-pointer"
-            />
-          </div>
+          )}
 
-          <div className="min-w-0 flex-1">
-            <div className="mb-1 flex flex-wrap items-center gap-1.5">
+          {/* Clickable title + meta to expand/collapse task */}
+          <button
+            type="button"
+            onClick={() =>
+              setExpandedTasks((prev) => ({
+                ...prev,
+                [task.id]: !isExpanded,
+              }))
+            }
+            className="min-w-0 flex-1 text-left"
+          >
+            <div className="flex flex-wrap items-center gap-1.5 mb-1">
               <span
                 className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
                   task.priority === "high"
@@ -734,11 +825,9 @@ export function TasksClient({ user }: { user: ShellUser }) {
                 <Clock className="h-3 w-3" />
                 {task.due_at ? formatDateTimeIST(task.due_at) : "No date"}
               </span>
-              {task.reminder_preset !== "none" && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
-                  <Bell className="h-3 w-3" />
-                  {formatReminderLabel(task.reminder_preset, task.reminder_at)}
-                  {task.reminder_sent_at ? " · Sent" : ""}
+              {totalSubs > 0 && (
+                <span className="rounded-full bg-paper px-2 py-0.5 font-mono text-[10px] font-semibold text-violet-700">
+                  {doneSubs}/{totalSubs} subtasks
                 </span>
               )}
               {formatRecurrenceLabel(task.recurrence_type, task.recurrence_days) && (
@@ -755,49 +844,66 @@ export function TasksClient({ user }: { user: ShellUser }) {
             </div>
 
             <h3
-              className={`text-sm font-bold ${
+              className={`text-sm font-bold leading-snug ${
                 isDone ? "line-through text-muted" : "text-ink"
               }`}
             >
               {task.title}
             </h3>
 
-            {/* Tags */}
             {(task.tags ?? []).length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {task.tags.map((tg) => (
-                  <button
+                  <span
                     key={tg}
-                    type="button"
-                    onClick={() => setTagFilter(tagFilter === tg ? "all" : tg)}
-                    className="inline-flex items-center gap-1 rounded-full border border-hairline bg-paper px-2 py-0.5 text-[10px] font-semibold text-violet-700 hover:bg-lilac"
+                    className="inline-flex items-center gap-1 rounded-full border border-hairline bg-paper px-2 py-0.5 text-[10px] font-semibold text-violet-700"
                   >
                     <Tag className="h-2.5 w-2.5" />
                     {tg}
-                  </button>
+                  </span>
                 ))}
               </div>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setExpandedTasks((prev) => ({
+                ...prev,
+                [task.id]: !isExpanded,
+              }))
+            }
+            className="mt-0.5 shrink-0 rounded-lg p-1 text-muted hover:bg-paper hover:text-violet-700"
+            title={isExpanded ? "Collapse task" : "Expand task"}
+          >
+            {isExpanded ? (
+              <ChevronDown className="h-4 w-4 text-violet-700" />
+            ) : (
+              <ChevronRight className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+
+        {/* Expanded Body */}
+        {isExpanded && (
+          <div className="space-y-3 border-t border-hairline-light px-4 pb-4 pt-3">
+            {task.reminder_preset !== "none" && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                <Bell className="h-3 w-3" />
+                {formatReminderLabel(task.reminder_preset, task.reminder_at)}
+                {task.reminder_sent_at ? " · Sent" : ""}
+              </span>
+            )}
 
             {task.description && (
-              <div className="mt-2 rounded-xl border border-hairline-light bg-paper/50 px-3 py-2">
-                <FormattedText text={task.description} clamp={!showDesc} />
-                {(task.description.length > 140 ||
-                  task.description.split(/\r?\n/).length > 3) && (
-                  <button
-                    onClick={() =>
-                      setExpandedTaskDesc((p) => ({ ...p, [task.id]: !p[task.id] }))
-                    }
-                    className="mt-1 text-[11px] font-semibold text-violet-700 hover:underline"
-                  >
-                    {showDesc ? "Show less" : "Show full details"}
-                  </button>
-                )}
+              <div className="rounded-xl border border-hairline-light bg-paper/50 px-3 py-2.5">
+                <FormattedText text={task.description} />
               </div>
             )}
 
             {/* Subtasks */}
-            <div className="mt-3 space-y-1.5 border-t border-hairline-light pt-2.5">
+            <div className="space-y-1.5">
               {totalSubs > 0 && (
                 <p className="font-mono text-[10px] font-semibold uppercase tracking-wide text-muted">
                   Subtasks · {doneSubs}/{totalSubs}
@@ -809,6 +915,7 @@ export function TasksClient({ user }: { user: ShellUser }) {
                   className="flex items-center justify-between gap-2 rounded-lg bg-paper px-2.5 py-1.5 text-xs"
                 >
                   <button
+                    type="button"
                     onClick={() => toggleSubtask(task.id, sub)}
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   >
@@ -826,6 +933,7 @@ export function TasksClient({ user }: { user: ShellUser }) {
                     </span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => deleteSubtask(task.id, sub.id)}
                     className="text-muted hover:text-danger"
                   >
@@ -846,35 +954,38 @@ export function TasksClient({ user }: { user: ShellUser }) {
                     }
                   }}
                   placeholder="+ Add subtask..."
-                  className="flex-1 rounded-lg border border-hairline bg-alabaster px-2.5 py-1 text-xs outline-none focus:border-violet-600"
+                  className="flex-1 rounded-lg border border-hairline bg-alabaster px-2.5 py-1.5 text-xs outline-none focus:border-violet-600"
                 />
                 <button
+                  type="button"
                   onClick={() => addSubtask(task.id)}
-                  className="rounded-lg border border-hairline bg-surface px-2.5 py-1 text-[11px] font-semibold text-violet-700 hover:bg-lilac"
+                  className="rounded-lg border border-hairline bg-surface px-3 py-1.5 text-[11px] font-semibold text-violet-700 hover:bg-lilac"
                 >
                   Add
                 </button>
               </div>
             </div>
-          </div>
 
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              onClick={() => openEditTask(task)}
-              className="rounded-lg p-1.5 text-muted hover:bg-paper hover:text-ink"
-              title="Edit task"
-            >
-              <Edit3 className="h-4 w-4" />
-            </button>
-            <button
-              onClick={() => deleteTask(task.id)}
-              className="rounded-lg p-1.5 text-muted hover:bg-danger-bg hover:text-danger"
-              title="Delete task"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            <div className="flex items-center justify-end gap-2 border-t border-hairline-light pt-2.5">
+              <button
+                type="button"
+                onClick={() => openEditTask(task)}
+                className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs font-semibold text-charcoal hover:bg-lilac hover:text-violet-700"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteTask(task.id)}
+                className="inline-flex items-center gap-1 rounded-lg border border-danger-border bg-danger-bg px-2.5 py-1.5 text-xs font-semibold text-danger"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     );
   }
@@ -1034,40 +1145,60 @@ export function TasksClient({ user }: { user: ShellUser }) {
         </div>
       )}
 
-      {/* Bulk Action Bar */}
-      {(selectedIds.length > 0 || completedCount > 0) && (
+      {/* Bulk / Select Action Bar */}
+      {(selectMode || selectedIds.length > 0 || completedCount > 0 || tasks.length > 0) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-paper px-3.5 py-2 text-xs">
           <span className="font-semibold text-charcoal">
-            {selectedIds.length > 0
+            {selectMode
               ? `${selectedIds.length} task(s) selected`
-              : `${completedCount} completed task(s)`}
+              : `${tasks.length} task(s)`}
           </span>
           <div className="flex items-center gap-2">
-            {selectedIds.length > 0 && (
+            {selectMode ? (
               <>
                 <button
-                  onClick={() => setSelectedIds([])}
+                  type="button"
+                  onClick={() => {
+                    setSelectMode(false);
+                    setSelectedIds([]);
+                  }}
                   className="font-semibold text-muted hover:text-ink"
                 >
-                  Clear
+                  Cancel
                 </button>
-                <button
-                  onClick={() => handleBulkDelete(false)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-danger-border bg-danger-bg px-2.5 py-1 font-semibold text-danger"
-                >
-                  <Trash2 className="h-3 w-3" />
-                  Delete Selected
-                </button>
+                {selectedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleBulkDelete(false)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-danger-border bg-danger-bg px-2.5 py-1 font-semibold text-danger"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Delete Selected
+                  </button>
+                )}
               </>
-            )}
-            {completedCount > 0 && selectedIds.length === 0 && (
-              <button
-                onClick={() => handleBulkDelete(true)}
-                className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 py-1 font-semibold text-charcoal hover:border-danger-border hover:text-danger"
-              >
-                <Trash2 className="h-3 w-3" />
-                Clear Completed
-              </button>
+            ) : (
+              <>
+                {tasks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectMode(true)}
+                    className="rounded-lg border border-hairline bg-surface px-2.5 py-1 font-semibold text-charcoal hover:bg-lilac hover:text-violet-700"
+                  >
+                    Select
+                  </button>
+                )}
+                {completedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleBulkDelete(true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 py-1 font-semibold text-charcoal hover:border-danger-border hover:text-danger"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Clear Completed
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
