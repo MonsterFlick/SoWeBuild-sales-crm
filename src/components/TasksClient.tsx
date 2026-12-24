@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { AppShell, type ShellUser } from "@/components/AppShell";
 import { ThemedSelect } from "@/components/ThemedSelect";
+import { FormattedText } from "@/components/FormattedText";
 import { formatDateTimeIST, getIstDateString } from "@/lib/domain/constants";
 import {
   formatIstDateHeading,
@@ -779,18 +780,17 @@ export function TasksClient({ user }: { user: ShellUser }) {
             )}
 
             {task.description && (
-              <div className="mt-1.5 text-xs text-charcoal">
-                <p className={showDesc ? "" : "line-clamp-2"}>
-                  {task.description}
-                </p>
-                {task.description.length > 100 && (
+              <div className="mt-2 rounded-xl border border-hairline-light bg-paper/50 px-3 py-2">
+                <FormattedText text={task.description} clamp={!showDesc} />
+                {(task.description.length > 140 ||
+                  task.description.split(/\r?\n/).length > 3) && (
                   <button
                     onClick={() =>
                       setExpandedTaskDesc((p) => ({ ...p, [task.id]: !p[task.id] }))
                     }
-                    className="mt-0.5 font-semibold text-violet-700"
+                    className="mt-1 text-[11px] font-semibold text-violet-700 hover:underline"
                   >
-                    {showDesc ? "Show less" : "Read more"}
+                    {showDesc ? "Show less" : "Show full details"}
                   </button>
                 )}
               </div>
@@ -1381,11 +1381,11 @@ export function TasksClient({ user }: { user: ShellUser }) {
                   Description
                 </label>
                 <textarea
-                  rows={2}
+                  rows={4}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Details, links, notes..."
-                  className="swb-input resize-none"
+                  placeholder="Supports **bold**, `code`, - bullets, and clickable https:// URLs..."
+                  className="swb-input resize-y text-xs leading-relaxed"
                 />
               </div>
 
