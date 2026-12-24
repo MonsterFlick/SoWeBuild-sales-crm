@@ -93,36 +93,41 @@ export async function POST(req: NextRequest) {
         : task.priority === "medium"
         ? 0x7c3aed
         : 0x059669;
+    const dot =
+      task.priority === "high" ? "🔴" : task.priority === "medium" ? "🟣" : "🟢";
 
     const ok = await sendDiscordEmbed(webhookUrl, {
-      username: "SoWeBuild CRM",
+      username: "SoWeBuild Tasks",
       embeds: [
         {
-          title: `Task Reminder: ${task.title}`,
-          description: task.description || "No description provided.",
+          title: `${dot} Reminder: ${task.title}`,
+          url: "https://sales.sowebuild.in/tasks",
+          description: task.description
+            ? `> ${task.description.replace(/\n/g, "\n> ")}`
+            : "Tap the title above to open your task list.",
           color: priorityColor,
           fields: [
             {
               name: "Due (IST)",
-              value: formatDateTimeIST(task.due_at),
+              value: `\`${formatDateTimeIST(task.due_at)}\``,
               inline: true,
             },
             {
               name: "Priority",
-              value: String(task.priority).toUpperCase(),
+              value: `**${String(task.priority).toUpperCase()}**`,
               inline: true,
             },
             ...(totalSubs > 0
               ? [
                   {
-                    name: "Subtasks",
-                    value: `${doneSubs}/${totalSubs} completed`,
+                    name: "Checklist",
+                    value: `**${doneSubs}/${totalSubs}** done`,
                     inline: true,
                   },
                 ]
               : []),
           ],
-          footer: { text: "sales.sowebuild.in/tasks" },
+          footer: { text: "SoWeBuild Sales CRM  ·  Task Reminder" },
           timestamp: new Date().toISOString(),
         },
       ],
