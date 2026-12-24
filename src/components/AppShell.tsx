@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
@@ -39,8 +39,16 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const isFounder = user.role === "founder";
   const isAdminOrFounder = user.role === "founder" || user.role === "admin";
+
+  // Reset optimistic nav indicator when route actually lands
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
+
+  const effectivePath = pendingHref ?? pathname;
 
   const sidebarItems = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -111,12 +119,16 @@ export function AppShell({
         <nav className="flex-1 space-y-1 px-3 py-4">
           {sidebarItems.map((item) => {
             const active =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
+              effectivePath === item.href || effectivePath.startsWith(`${item.href}/`);
             const Icon = item.icon;
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
+                onClick={() => {
+                  if (pathname !== item.href) setPendingHref(item.href);
+                }}
                 className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold ${
                   active
                     ? "bg-lilac text-violet-700 border border-violet-200"
@@ -198,12 +210,16 @@ export function AppShell({
         >
           {mobileItems.map((item) => {
             const active =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
+              effectivePath === item.href || effectivePath.startsWith(`${item.href}/`);
             const Icon = item.icon;
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
+                onClick={() => {
+                  if (pathname !== item.href) setPendingHref(item.href);
+                }}
                 className={`flex flex-col items-center gap-1 py-2.5 text-[11px] font-semibold ${
                   active ? "text-violet-700" : "text-muted"
                 }`}

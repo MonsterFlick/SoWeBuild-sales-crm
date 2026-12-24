@@ -78,6 +78,17 @@ export function DashboardClient({ user }: { user: ShellUser }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const cacheKey = `swb_dash_cache_${user.id}`;
+    try {
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        setData(JSON.parse(cached));
+        setLoading(false);
+      }
+    } catch {
+      // ignore storage errors
+    }
+
     fetch("/api/dashboard")
       .then((res) => {
         if (res.status === 401) {
@@ -87,10 +98,17 @@ export function DashboardClient({ user }: { user: ShellUser }) {
         return res.json();
       })
       .then((json) => {
-        if (json) setData(json);
+        if (json) {
+          setData(json);
+          try {
+            sessionStorage.setItem(cacheKey, JSON.stringify(json));
+          } catch {
+            // ignore storage errors
+          }
+        }
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [user.id]);
 
   const greetingName = user.full_name || "there";
 

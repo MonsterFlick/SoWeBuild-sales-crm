@@ -71,7 +71,7 @@ type FilterPill =
   | "high";
 
 export function TasksClient({ user }: { user: ShellUser }) {
-  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [allTasks, setAllTasks] = useState<TaskItem[]>([]);
   const [todayKey, setTodayKey] = useState(() => getIstDateString());
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
@@ -113,21 +113,11 @@ export function TasksClient({ user }: { user: ShellUser }) {
     setTimeout(() => setToast(null), 3200);
   };
 
-  const fetchTasks = useCallback(async () => {
-    setLoading(true);
+  const fetchTasks = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
-      const qs = new URLSearchParams();
-      if (filter === "pending" || filter === "in_progress" || filter === "done") {
-        qs.set("status", filter);
-      } else if (filter === "high") {
-        qs.set("priority", "high");
-      } else if (filter === "today" || filter === "overdue") {
-        qs.set("due", filter);
-      }
-      if (search.trim()) qs.set("q", search.trim());
-
-      const res = await fetch(`/api/tasks?${qs.toString()}`);
+      const res = await fetch("/api/tasks");
       if (res.status === 401) {
         window.location.href = "/login";
         return;
@@ -137,7 +127,7 @@ export function TasksClient({ user }: { user: ShellUser }) {
         setError(data.error || "Could not load tasks.");
         return;
       }
-      setTasks(data.tasks ?? []);
+      setAllTasks(data.tasks ?? []);
       if (data.today_ist) {
         setTodayKey(data.today_ist);
         setExpandedDates((prev) =>
@@ -149,11 +139,43 @@ export function TasksClient({ user }: { user: ShellUser }) {
     } finally {
       setLoading(false);
     }
-  }, [filter, search]);
+  }, []);
 
   useEffect(() => {
     fetchTasks();
   }, [fetchTasks]);
+
+  // Instant client-side filtering & search (0ms chip switching!)
+  const tasks = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const nowMs = Date.now();
+    return allTasks.filter((t) => {
+      if (filter === "pending" && t.status !== "pending") return false;
+      if (filter === "in_progress" && t.status !== "in_progress") return false;
+      if (filter === "done" && t.status !== "done") return false;
+      if (filter === "high" && t.priority !== "high") return false;
+      if (filter === "today" && getIstDateString(new Date(t.due_at)) !== todayKey) {
+        return false;
+      }
+      if (
+        filter === "overdue" &&
+        !(
+          new Date(t.due_at).getTime() < nowMs &&
+          !["done", "cancelled"].includes(t.status)
+        )
+      ) {
+        return false;
+      }
+      if (
+        q &&
+        !t.title.toLowerCase().includes(q) &&
+        !(t.description ?? "").toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [allTasks, filter, search, todayKey]);
 
   function openNewTask(defaultDateKey?: string) {
     setEditingTask(null);
@@ -695,7 +717,7 @@ export function TasksClient({ user }: { user: ShellUser }) {
       </div>
 
       {/* Filter Pills */}
-      <div className="mb-5 flex gap-1.5 overflow-x-auto pb-1">
+      <div className="no-scrollbar mb-5 flex gap-1.5 overflow-x-auto pb-1">
         {filterPills.map((p) => (
           <button
             key={p.id}

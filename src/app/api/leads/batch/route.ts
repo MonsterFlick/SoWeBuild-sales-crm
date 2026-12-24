@@ -4,6 +4,48 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 const DEFAULT_PAGE_SIZE = 24;
 const MAX_PAGE_SIZE = 50;
+const FACET_TTL_MS = 5 * 60 * 1000;
+
+let cachedFacets: {
+  expiresAt: number;
+  cities: string[];
+  verticals: Array<{ id: number; slug: string; name: string; rate: number }>;
+  requireKyc: boolean;
+  whatsappTemplates: unknown;
+} | null = null;
+
+async function getFacets(supabase: ReturnType<typeof getSupabaseAdmin>) {
+  if (cachedFacets && Date.now() < cachedFacets.expiresAt) {
+    return cachedFacets;
+  }
+  const [{ data: settingsRows }, { data: verticals }, { data: cityRows }] =
+    await Promise.all([
+      supabase.from("crm_settings").select("key, value"),
+      supabase
+        .from("crm_verticals")
+        .select("id, slug, name, rate")
+        .order("rate", { ascending: false }),
+      supabase
+        .from("crm_leads")
+        .select("city")
+        .not("city", "is", null)
+        .limit(5000),
+    ]);
+
+  const settingsMap = new Map((settingsRows ?? []).map((s) => [s.key, s.value]));
+  const cities = Array.from(
+    new Set((cityRows ?? []).map((r) => r.city).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  cachedFacets = {
+    expiresAt: Date.now() + FACET_TTL_MS,
+    cities,
+    verticals: verticals ?? [],
+    requireKyc: Boolean(settingsMap.get("require_kyc_before_calling")),
+    whatsappTemplates: settingsMap.get("whatsapp_templates") ?? [],
+  };
+  return cachedFacets;
+}
 
 export async function GET(req: NextRequest) {
   const auth = await requireApiUser();
@@ -30,15 +72,12 @@ export async function GET(req: NextRequest) {
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
-  // Check KYC enforcement setting
-  const { data: settingsRows } = await supabase
-    .from("crm_settings")
-    .select("key, value");
-
-  const settingsMap = new Map((settingsRows ?? []).map((s) => [s.key, s.value]));
-  const requireKyc = Boolean(settingsMap.get("require_kyc_before_calling"));
+  // Load cached facets (settings, verticals, cities — refreshed every 5 min)
+  const facets = await getFacets(supabase);
   const kycBlocked =
-    requireKyc && !isAdminOrFounder(auth.user.role) && !auth.user.profile_locked;
+    facets.requireKyc &&
+    !isAdminOrFounder(auth.user.role) &&
+    !auth.user.profile_locked;
 
   // Locked (claimed but unlogged) leads assigned to current caller
   const { data: lockedLeads } = await supabase
@@ -49,24 +88,9 @@ export async function GET(req: NextRequest) {
     .eq("locked_by", userId)
     .order("locked_at", { ascending: false });
 
-  // Verticals ordered internally by priority rate DESC (rate is NOT shown in UI)
-  const { data: verticals } = await supabase
-    .from("crm_verticals")
-    .select("id, slug, name, rate")
-    .order("rate", { ascending: false });
-
-  const verticalMap = new Map((verticals ?? []).map((v) => [v.id, v]));
-
-  // Distinct cities (lightweight query capped to avoid heavy scans)
-  const { data: cityRows } = await supabase
-    .from("crm_leads")
-    .select("city")
-    .not("city", "is", null)
-    .limit(5000);
-
-  const cities = Array.from(
-    new Set((cityRows ?? []).map((r) => r.city).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b));
+  const verticals = facets.verticals;
+  const verticalMap = new Map(verticals.map((v) => [v.id, v]));
+  const cities = facets.cities;
 
   let leads: Array<Record<string, unknown>> = [];
   let totalCount = 0;
@@ -167,8 +191,8 @@ export async function GET(req: NextRequest) {
       total: totalCount,
       total_pages: Math.max(1, Math.ceil(totalCount / pageSize)),
     },
-    verticals: (verticals ?? []).map(({ id, slug, name }) => ({ id, slug, name })),
+    verticals: verticals.map(({ id, slug, name }) => ({ id, slug, name })),
     cities,
-    whatsapp_templates: settingsMap.get("whatsapp_templates") ?? [],
+    whatsapp_templates: facets.whatsappTemplates,
   });
 }

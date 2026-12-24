@@ -475,7 +475,7 @@ export function AdminClient({ user }: { user: ShellUser }) {
       )}
 
       {/* Tabs */}
-      <div className="mb-5 flex gap-1.5 overflow-x-auto pb-1">
+      <div className="no-scrollbar mb-5 flex gap-1.5 overflow-x-auto pb-1">
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;

@@ -73,7 +73,7 @@ const STAGE_BADGE: Record<string, string> = {
 };
 
 export function DealsClient({ user }: { user: ShellUser }) {
-  const [deals, setDeals] = useState<DealItem[]>([]);
+  const [allDeals, setAllDeals] = useState<DealItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [stageTab, setStageTab] = useState("all");
   const [selectedDeal, setSelectedDeal] = useState<DealItem | null>(null);
@@ -117,17 +117,16 @@ export function DealsClient({ user }: { user: ShellUser }) {
     setTimeout(() => setToast(null), 3000);
   };
 
-  const fetchDeals = useCallback(async () => {
-    setLoading(true);
+  const fetchDeals = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const qs = stageTab !== "all" ? `?stage=${stageTab}` : "";
-      const res = await fetch(`/api/deals${qs}`);
+      const res = await fetch("/api/deals");
       if (res.status === 401) {
         window.location.href = "/login";
         return;
       }
       const data = await res.json();
-      setDeals(data.deals ?? []);
+      setAllDeals(data.deals ?? []);
       if (Array.isArray(data.verticals)) setVerticals(data.verticals);
       if (Array.isArray(data.whatsapp_templates) && data.whatsapp_templates.length > 0) {
         setTemplates(data.whatsapp_templates);
@@ -144,11 +143,27 @@ export function DealsClient({ user }: { user: ShellUser }) {
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stageTab]);
+  }, []);
 
   useEffect(() => {
     fetchDeals();
   }, [fetchDeals]);
+
+  // Instant client-side stage chip filtering (0ms!)
+  const deals = React.useMemo(() => {
+    if (stageTab === "all") return allDeals;
+    if (stageTab === "followup_due") {
+      const endOfToday = new Date();
+      endOfToday.setHours(23, 59, 59, 999);
+      return allDeals.filter(
+        (d) =>
+          !["won", "lost", "pending_approval"].includes(d.stage) &&
+          d.next_followup_at &&
+          new Date(d.next_followup_at).getTime() <= endOfToday.getTime()
+      );
+    }
+    return allDeals.filter((d) => d.stage === stageTab);
+  }, [allDeals, stageTab]);
 
   function openDeal(deal: DealItem) {
     setSelectedDeal(deal);
@@ -327,7 +342,7 @@ export function DealsClient({ user }: { user: ShellUser }) {
       )}
 
       {/* Stage Filter Tabs */}
-      <div className="mb-5 flex gap-1.5 overflow-x-auto pb-1">
+      <div className="no-scrollbar mb-5 flex gap-1.5 overflow-x-auto pb-1">
         {tabs.map((t) => (
           <button
             key={t.id}
