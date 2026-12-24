@@ -50,7 +50,7 @@ function truncate(str: string, max: number): string {
 }
 
 function buildCodeTable(
-  tasks: Array<{ title: string; due_at: string; priority: string; subtasks?: Array<{ is_done: boolean }> }>,
+  tasks: Array<{ title: string; due_at: string | null; priority: string; subtasks?: Array<{ is_done: boolean }> }>,
   mode: "time" | "date" = "time",
   maxRows = 12
 ): string {
@@ -61,7 +61,11 @@ function buildCodeTable(
     "--------  ----  ----------------------------",
   ];
   for (const t of tasks.slice(0, maxRows)) {
-    const stamp = mode === "date" ? formatShortDateTime(t.due_at) : formatTimeOnly(t.due_at);
+    const stamp = !t.due_at
+      ? "UNSCHED "
+      : mode === "date"
+      ? formatShortDateTime(t.due_at)
+      : formatTimeOnly(t.due_at);
     const totalSubs = t.subtasks?.length ?? 0;
     const doneSubs = t.subtasks?.filter((s) => s.is_done).length ?? 0;
     const suffix = totalSubs > 0 ? ` [${doneSubs}/${totalSubs}]` : "";
@@ -153,6 +157,9 @@ export async function POST(req: NextRequest) {
       getIstDateString(new Date(t.due_at)) === tomorrowKey &&
       ["pending", "in_progress"].includes(t.status)
   );
+  const unscheduledTasks = tasks.filter(
+    (t) => !t.due_at && ["pending", "in_progress"].includes(t.status)
+  );
 
   let embed: Record<string, unknown>;
 
@@ -160,7 +167,7 @@ export async function POST(req: NextRequest) {
     const sections: string[] = [];
     if (dueTodayPending.length > 0) {
       sections.push(buildCodeTable(dueTodayPending, "time"));
-    } else if (overdueTasks.length === 0) {
+    } else if (overdueTasks.length === 0 && unscheduledTasks.length === 0) {
       sections.push(`All clear for **${niceToday}** — no pending tasks.`);
     }
 
@@ -168,8 +175,12 @@ export async function POST(req: NextRequest) {
       sections.push(`**Overdue (${overdueTasks.length})**\n${buildCodeTable(overdueTasks, "date", 8)}`);
     }
 
+    if (unscheduledTasks.length > 0) {
+      sections.push(`**Unscheduled (${unscheduledTasks.length})**\n${buildCodeTable(unscheduledTasks, "time", 8)}`);
+    }
+
     sections.push(
-      `\`${dueTodayPending.length} Pending\`  \`${overdueTasks.length} Overdue\`  \`${tomorrowTasks.length} Tomorrow\`  ·  [Open CRM](https://sales.sowebuild.in/tasks)`
+      `\`${dueTodayPending.length} Pending\`  \`${overdueTasks.length} Overdue\`  \`${unscheduledTasks.length} Unsched\`  \`${tomorrowTasks.length} Tmrw\`  ·  [Open CRM](https://sales.sowebuild.in/tasks)`
     );
 
     embed = {
@@ -206,8 +217,14 @@ export async function POST(req: NextRequest) {
       sections.push(`*No tasks scheduled for ${niceTomorrow} yet.*`);
     }
 
+    if (unscheduledTasks.length > 0) {
+      sections.push(
+        `**Unscheduled (${unscheduledTasks.length})**\n${buildCodeTable(unscheduledTasks, "time", 8)}`
+      );
+    }
+
     sections.push(
-      `\`${doneToday.length} Done\`  \`${dueTodayPending.length} Pending\`  \`${tomorrowTasks.length} Tomorrow\`  ·  [Open CRM](https://sales.sowebuild.in/tasks)`
+      `\`${doneToday.length} Done\`  \`${dueTodayPending.length} Pending\`  \`${unscheduledTasks.length} Unsched\`  \`${tomorrowTasks.length} Tmrw\`  ·  [Open CRM](https://sales.sowebuild.in/tasks)`
     );
 
     embed = {
