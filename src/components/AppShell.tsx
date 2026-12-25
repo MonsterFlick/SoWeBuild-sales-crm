@@ -95,8 +95,8 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-alabaster text-ink lg:flex">
-      {/* Desktop Sidebar (Sticky so only main panel scrolls) */}
-      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-hairline lg:bg-surface">
+      {/* Desktop Sidebar (Fixed to viewport so it never scrolls or leaves empty space) */}
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-hairline lg:bg-surface">
         <div className="flex h-16 items-center gap-2.5 border-b border-hairline-light px-5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-lilac border border-hairline">
             <Image
@@ -162,7 +162,7 @@ export function AppShell({
       </aside>
 
       {/* Main Content */}
-      <div className="flex min-h-screen min-w-0 flex-1 flex-col overflow-x-hidden pb-20 lg:pb-8">
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col overflow-x-clip pb-20 lg:pl-64 lg:pb-8">
         <header className="sticky top-0 z-30 border-b border-hairline bg-alabaster/95 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
             <div className="flex items-center gap-2.5 min-w-0">
