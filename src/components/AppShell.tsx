@@ -162,7 +162,7 @@ export function AppShell({
       </aside>
 
       {/* Main Content */}
-      <div className="flex min-h-screen flex-1 flex-col pb-20 lg:pb-8">
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col overflow-x-hidden pb-20 lg:pb-8">
         <header className="sticky top-0 z-30 border-b border-hairline bg-alabaster/95 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
             <div className="flex items-center gap-2.5 min-w-0">

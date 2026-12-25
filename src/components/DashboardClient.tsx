@@ -194,15 +194,15 @@ export function DashboardClient({ user }: { user: ShellUser }) {
 
           <div className="grid gap-4 lg:grid-cols-2">
             {/* Upcoming Founder Tasks */}
-            <section className="swb-card p-5">
-              <div className="mb-3 flex items-center justify-between">
+            <section className="swb-card min-w-0 overflow-hidden p-4 sm:p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 text-sm font-bold text-ink">
-                  <CheckSquare className="h-4 w-4 text-violet-700" />
+                  <CheckSquare className="h-4 w-4 shrink-0 text-violet-700" />
                   Upcoming Founder Tasks
                 </h2>
                 <Link
                   href="/tasks"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-violet-700 hover:underline"
+                  className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-violet-700 hover:underline"
                 >
                   Open Tasks <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
@@ -221,24 +221,26 @@ export function DashboardClient({ user }: { user: ShellUser }) {
                       <Link
                         key={t.id}
                         href="/tasks"
-                        className="flex items-center justify-between gap-3 rounded-xl border border-hairline-light bg-paper px-3.5 py-2.5 hover:border-violet-200 hover:bg-lilac/40"
+                        className="flex min-w-0 items-start justify-between gap-3 rounded-xl border border-hairline-light bg-paper px-3.5 py-2.5 hover:border-violet-200 hover:bg-lilac/40"
                       >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-ink">
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words text-sm font-semibold leading-snug text-ink">
                             {t.title}
                           </p>
                           <p
-                            className={`mt-0.5 flex items-center gap-1 text-[11px] ${
+                            className={`mt-1 flex flex-wrap items-center gap-1 text-[11px] ${
                               overdue ? "font-semibold text-danger" : "text-muted"
                             }`}
                           >
-                            <Clock className="h-3 w-3" />
-                            {t.due_at ? formatDateTimeIST(t.due_at) : "No date"}
-                            {overdue ? " · Overdue" : ""}
+                            <Clock className="h-3 w-3 shrink-0" />
+                            <span>
+                              {t.due_at ? formatDateTimeIST(t.due_at) : "Unscheduled"}
+                            </span>
+                            {overdue ? <span>· Overdue</span> : null}
                           </p>
                         </div>
                         <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                             t.priority === "high"
                               ? "bg-danger-bg text-danger border border-danger-border"
                               : t.priority === "medium"
@@ -256,7 +258,7 @@ export function DashboardClient({ user }: { user: ShellUser }) {
             </section>
 
             {/* Team Today (Employees Only — Founder Excluded) */}
-            <section className="swb-card p-5">
+            <section className="swb-card min-w-0 overflow-hidden p-4 sm:p-5">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-sm font-bold text-ink">
                   <ShieldCheck className="h-4 w-4 text-violet-700" />
