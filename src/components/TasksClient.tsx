@@ -141,6 +141,15 @@ function getNextMondayKey(dateKey: string): string {
   return dt.toISOString().slice(0, 10);
 }
 
+function getNextSundayKey(dateKey: string): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const day = dt.getUTCDay();
+  const delta = day === 0 ? 7 : 7 - day;
+  dt.setUTCDate(dt.getUTCDate() + delta);
+  return dt.toISOString().slice(0, 10);
+}
+
 export function TasksClient({ user }: { user: ShellUser }) {
   const [allTasks, setAllTasks] = useState<TaskItem[]>([]);
   const [todayKey, setTodayKey] = useState(() => getIstDateString());
@@ -230,18 +239,8 @@ export function TasksClient({ user }: { user: ShellUser }) {
     fetchTasks();
   }, [fetchTasks]);
 
-  // All distinct tags across tasks
-  const availableTags = useMemo(() => {
-    const set = new Set<string>();
-    for (const t of allTasks) {
-      for (const tg of t.tags ?? []) set.add(tg);
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [allTasks]);
-
-  // Instant client-side filtering & search
-  const tasks = useMemo(() => {
-    const q = search.trim().toLowerCase();
+  // Tasks matching the active status/due/priority filter (used for non-empty tag list)
+  const statusFilteredTasks = useMemo(() => {
     const nowMs = Date.now();
     return allTasks.filter((t) => {
       if (filter === "pending" && t.status !== "pending") return false;
@@ -263,6 +262,31 @@ export function TasksClient({ user }: { user: ShellUser }) {
       ) {
         return false;
       }
+      return true;
+    });
+  }, [allTasks, filter, todayKey]);
+
+  // Only show tags that actually have at least 1 task in the current view
+  const availableTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of statusFilteredTasks) {
+      for (const tg of t.tags ?? []) {
+        if (tg && tg.trim()) set.add(tg);
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [statusFilteredTasks]);
+
+  useEffect(() => {
+    if (tagFilter !== "all" && !availableTags.includes(tagFilter)) {
+      setTagFilter("all");
+    }
+  }, [availableTags, tagFilter]);
+
+  // Instant client-side tag + search filtering
+  const tasks = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return statusFilteredTasks.filter((t) => {
       if (tagFilter !== "all" && !(t.tags ?? []).includes(tagFilter)) {
         return false;
       }
@@ -274,7 +298,7 @@ export function TasksClient({ user }: { user: ShellUser }) {
       }
       return true;
     });
-  }, [allTasks, filter, tagFilter, search, todayKey]);
+  }, [statusFilteredTasks, tagFilter, search]);
 
   // Parse JSON preview for Bulk Creator
   const jsonPreview = useMemo(() => {
@@ -507,6 +531,31 @@ export function TasksClient({ user }: { user: ShellUser }) {
     } catch {
       setAllTasks(prevTasks);
       setError("Network error updating task.");
+    }
+  }
+
+  async function moveTaskToSundayMorning(task: TaskItem) {
+    const sunKey = getNextSundayKey(todayKey);
+    const sunIso = new Date(`${sunKey}T09:00:00+05:30`).toISOString();
+    const prevTasks = allTasks;
+    setAllTasks((curr) =>
+      curr.map((t) => (t.id === task.id ? { ...t, due_at: sunIso } : t))
+    );
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ due_at: sunIso }),
+      });
+      if (!res.ok) {
+        setAllTasks(prevTasks);
+        setError("Could not reschedule task to Sunday 9 AM.");
+        return;
+      }
+      showToast(`Moved to Sunday (${sunKey}) at 9:00 AM IST!`);
+    } catch {
+      setAllTasks(prevTasks);
+      setError("Network error rescheduling task.");
     }
   }
 
@@ -906,7 +955,16 @@ export function TasksClient({ user }: { user: ShellUser }) {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-hairline-light pt-2.5">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-hairline-light pt-2.5">
+              <button
+                type="button"
+                onClick={() => moveTaskToSundayMorning(task)}
+                className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-lilac px-2.5 py-1.5 text-xs font-semibold text-violet-700 hover:bg-lilac-hover"
+                title="Move this task to upcoming Sunday at 9:00 AM IST"
+              >
+                <CalendarIcon className="h-3.5 w-3.5" />
+                Sun 9 AM
+              </button>
               <button
                 type="button"
                 onClick={() => openEditTask(task)}
@@ -1181,8 +1239,13 @@ export function TasksClient({ user }: { user: ShellUser }) {
             </div>
 
             <div className="mb-2 grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-muted">
-              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-                <div key={d}>{d}</div>
+              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, idx) => (
+                <div
+                  key={d}
+                  className={idx === 0 ? "font-bold text-violet-700" : ""}
+                >
+                  {d}
+                </div>
               ))}
             </div>
 
@@ -1192,15 +1255,18 @@ export function TasksClient({ user }: { user: ShellUser }) {
                 const dayTasks = tasksByDateMap.get(cell.dateKey) ?? [];
                 const isSelected = selectedCalDate === cell.dateKey;
                 const isToday = cell.dateKey === todayKey;
+                const isSunday = idx % 7 === 0;
                 return (
                   <button
                     key={cell.dateKey}
                     onClick={() => setSelectedCalDate(cell.dateKey)}
                     className={`flex min-h-[54px] flex-col items-center justify-between rounded-xl border p-1.5 text-xs ${
                       isSelected
-                        ? "border-violet-600 bg-lilac font-bold text-violet-700"
+                        ? "border-violet-600 bg-lilac font-bold text-violet-800 ring-2 ring-violet-200"
                         : isToday
-                        ? "border-violet-300 bg-violet-50/50 text-ink"
+                        ? "border-violet-400 bg-violet-50 font-semibold text-ink"
+                        : isSunday
+                        ? "border-violet-200 bg-violet-50/70 font-semibold text-violet-700 hover:bg-lilac"
                         : "border-hairline-light bg-surface text-charcoal hover:bg-paper"
                     }`}
                   >
@@ -1475,6 +1541,21 @@ export function TasksClient({ user }: { user: ShellUser }) {
                 {hasDueDate && (
                   <>
                     <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDueDatePart(getNextSundayKey(todayKey));
+                          setDueTimePart("09:00");
+                        }}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                          dueDatePart === getNextSundayKey(todayKey) &&
+                          dueTimePart === "09:00"
+                            ? "border-violet-600 bg-violet-700 text-white"
+                            : "border-violet-300 bg-lilac text-violet-700 hover:bg-lilac-hover"
+                        }`}
+                      >
+                        Sun 9 AM
+                      </button>
                       {[
                         { label: "Today", key: todayKey },
                         { label: "Tomorrow", key: addDaysToKey(todayKey, 1) },
