@@ -79,9 +79,22 @@ type FilterPill =
 
 const NO_DATE_KEY = "__no_date__";
 
-const AI_JSON_PROMPT = `Convert my tasks into a valid JSON array for SoWeBuild CRM.
-Return ONLY raw JSON (no markdown, no explanation) matching this schema:
+const AI_JSON_PROMPT = `Convert my tasks into a valid, properly formatted JSON array for SoWeBuild CRM.
 
+**Output requirements:**
+- Return ONLY a JSON code block.
+- Use triple backticks with \`json\` syntax highlighting.
+- Do not include any explanation, introduction, or text outside the code block.
+- Format JSON with proper indentation (2 spaces), line breaks, and readable structure.
+- Ensure the JSON is syntactically valid and directly parseable after removing the Markdown code fence.
+- Use double quotes for all keys and string values.
+- Use \`null\` for missing optional values, never \`"null"\`.
+- Do not add trailing commas.
+- Preserve all task details, descriptions, priorities, tags, and subtasks.
+- Do not omit any task or subtask.
+- Follow this exact schema:
+
+\`\`\`json
 [
   {
     "title": "Short clear task title (required)",
@@ -96,15 +109,19 @@ Return ONLY raw JSON (no markdown, no explanation) matching this schema:
     "subtasks": ["Optional step 1", "Optional step 2"]
   }
 ]
+\`\`\`
 
 Rules:
-- Use lowercase tags (e.g. "fertisure", "sowebuild", "client"). A task can have 1 or multiple tags.
-- If a task has no specific date or time, set "due_at": null and "reminder_preset": "none".
-- For "weekly" recurrence, use weekday numbers in "recurrence_days" (0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat).
+- Use lowercase tags.
+- If a task has no specific date or time, set \`"due_at": null\` and \`"reminder_preset": "none"\`.
+- For weekly recurrence, use weekday numbers (0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat).
 - Today's date in IST is ${getIstDateString()}.
+- Return the complete formatted JSON array inside one JSON code block.
+- Validate the JSON structure before responding.
 
 Here are my tasks:
-`;
+
+[PASTE YOUR TASKS HERE]`;
 
 const SAMPLE_JSON = `[
   {
@@ -300,11 +317,16 @@ export function TasksClient({ user }: { user: ShellUser }) {
     });
   }, [statusFilteredTasks, tagFilter, search]);
 
-  // Parse JSON preview for Bulk Creator
+  // Parse JSON preview for Bulk Creator (auto-strips ```json code fences if pasted)
   const jsonPreview = useMemo(() => {
-    if (!jsonText.trim()) return { tasks: [], error: null as string | null };
+    const raw = jsonText.trim();
+    if (!raw) return { tasks: [], error: null as string | null };
+    const stripped = raw
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
     try {
-      const parsed = JSON.parse(jsonText);
+      const parsed = JSON.parse(stripped);
       const arr = Array.isArray(parsed)
         ? parsed
         : Array.isArray(parsed?.tasks)
