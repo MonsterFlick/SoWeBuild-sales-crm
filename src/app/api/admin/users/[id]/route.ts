@@ -9,8 +9,15 @@ const patchUserSchema = z.object({
   profile_locked: z.boolean().optional(),
   full_name: z.string().trim().min(2).max(120).optional(),
   email: z.string().trim().email().optional(),
+  username: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .regex(/^[a-zA-Z0-9._-]+$/, "Use letters, numbers, dot, underscore or hyphen")
+    .optional(),
   phone: z.string().trim().nullable().optional(),
-  new_password: z.string().min(6).optional(),
+  new_password: z.string().min(6, "Password must be at least 6 characters").optional(),
   role: z.enum(["admin", "employee"]).optional(),
 });
 
@@ -48,7 +55,8 @@ export async function PATCH(
   }
   if (parsed.data.full_name !== undefined) updates.full_name = parsed.data.full_name;
   if (parsed.data.email !== undefined) updates.email = parsed.data.email.toLowerCase();
-  if (parsed.data.phone !== undefined) updates.phone = parsed.data.phone;
+  if (parsed.data.username !== undefined) updates.username = parsed.data.username.toLowerCase();
+  if (parsed.data.phone !== undefined) updates.phone = parsed.data.phone || null;
   if (parsed.data.role !== undefined) updates.role = parsed.data.role;
   if (parsed.data.new_password) {
     updates.password_hash = await hashPassword(parsed.data.new_password);
@@ -90,7 +98,14 @@ export async function PATCH(
     .single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json(
+      {
+        error: error.message.includes("unique")
+          ? "An employee with this email or username already exists."
+          : error.message,
+      },
+      { status: 400 }
+    );
   }
 
   // Immediately kill active sessions if deactivated

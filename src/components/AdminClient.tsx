@@ -13,6 +13,7 @@ import {
   Lock,
   Unlock,
   Eye,
+  Pencil,
   X,
   FileSpreadsheet,
 } from "lucide-react";
@@ -118,6 +119,17 @@ export function AdminClient({ user }: { user: ShellUser }) {
     role: "employee" as "employee" | "admin",
   });
   const [kycModalUser, setKycModalUser] = useState<(typeof employeesList)[0] | null>(null);
+  const [editingUser, setEditingUser] = useState<(typeof employeesList)[0] | null>(null);
+  const [editForm, setEditForm] = useState({
+    full_name: "",
+    email: "",
+    username: "",
+    phone: "",
+    role: "employee" as "employee" | "admin",
+    new_password: "",
+  });
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Import state
   const [verticals, setVerticals] = useState<
@@ -278,6 +290,59 @@ export function AdminClient({ user }: { user: ShellUser }) {
     }
     showToast(successMsg);
     loadTabData("employees");
+  }
+
+  function openEditUser(emp: (typeof employeesList)[0]) {
+    setEditError(null);
+    setEditingUser(emp);
+    setEditForm({
+      full_name: emp.full_name,
+      email: emp.email,
+      username: emp.username,
+      phone: emp.phone ?? "",
+      role: emp.role === "admin" ? "admin" : "employee",
+      new_password: "",
+    });
+  }
+
+  async function handleSaveEditUser(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingUser) return;
+    setEditError(null);
+    setSavingEdit(true);
+
+    try {
+      const payload: Record<string, unknown> = {
+        full_name: editForm.full_name.trim(),
+        email: editForm.email.trim(),
+        username: editForm.username.trim(),
+        phone: editForm.phone.trim() || null,
+      };
+      if (editingUser.role !== "founder" && user.role === "founder") {
+        payload.role = editForm.role;
+      }
+      if (editForm.new_password.trim()) {
+        payload.new_password = editForm.new_password;
+      }
+
+      const res = await fetch(`/api/admin/users/${editingUser.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(data.error || "Could not update employee");
+        return;
+      }
+      showToast(`Updated ${editForm.full_name.trim()}`);
+      setEditingUser(null);
+      loadTabData("employees");
+    } catch {
+      setEditError("Network error while saving changes.");
+    } finally {
+      setSavingEdit(false);
+    }
   }
 
   function mapRawRecord(raw: Record<string, unknown>): NormalizedImportRow | null {
@@ -653,9 +718,15 @@ export function AdminClient({ user }: { user: ShellUser }) {
               <div key={emp.id} className="swb-card p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-sm font-bold text-ink">{emp.full_name}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-bold text-ink">{emp.full_name}</p>
+                      <span className="rounded-full border border-hairline bg-paper px-2 py-0.5 text-[9px] font-bold uppercase text-charcoal">
+                        {emp.role}
+                      </span>
+                    </div>
                     <p className="font-mono text-[11px] text-muted">
                       @{emp.username} · {emp.email}
+                      {emp.phone ? ` · ${emp.phone}` : ""}
                     </p>
                   </div>
                   <span
@@ -669,6 +740,15 @@ export function AdminClient({ user }: { user: ShellUser }) {
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {(user.role === "founder" || emp.role === "employee") && (
+                    <button
+                      onClick={() => openEditUser(emp)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-surface px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-lilac"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                  )}
                   <button
                     onClick={() =>
                       handlePatchUser(
@@ -1038,6 +1118,148 @@ export function AdminClient({ user }: { user: ShellUser }) {
             >
               Create Account
             </button>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Employee Modal */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleSaveEditUser}
+            className="w-full max-w-md rounded-2xl border border-hairline bg-surface p-5 shadow-2xl space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-ink">Edit Employee</h3>
+                <p className="text-xs text-muted">@{editingUser.username}</p>
+              </div>
+              <button type="button" onClick={() => setEditingUser(null)}>
+                <X className="h-5 w-5 text-muted" />
+              </button>
+            </div>
+
+            {editError && (
+              <div className="rounded-xl border border-danger-border bg-danger-bg px-3 py-2 text-xs font-medium text-danger">
+                {editError}
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-charcoal">
+                Full Name
+              </label>
+              <input
+                required
+                minLength={2}
+                placeholder="Full Name"
+                value={editForm.full_name}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, full_name: e.target.value })
+                }
+                className="swb-input py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-charcoal">
+                Email ID
+              </label>
+              <input
+                required
+                type="email"
+                placeholder="Email ID"
+                value={editForm.email}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, email: e.target.value })
+                }
+                className="swb-input py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-charcoal">
+                Username
+              </label>
+              <input
+                required
+                minLength={2}
+                placeholder="Username (e.g. rohit.swb)"
+                value={editForm.username}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, username: e.target.value })
+                }
+                className="swb-input py-2 text-sm font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-charcoal">
+                Phone (optional)
+              </label>
+              <input
+                placeholder="Phone (optional)"
+                value={editForm.phone}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, phone: e.target.value })
+                }
+                className="swb-input py-2 text-sm font-mono"
+              />
+            </div>
+
+            {editingUser.role !== "founder" && user.role === "founder" && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-charcoal">
+                  Role
+                </label>
+                <ThemedSelect
+                  value={editForm.role}
+                  onChange={(v) =>
+                    setEditForm({
+                      ...editForm,
+                      role: v as "employee" | "admin",
+                    })
+                  }
+                  options={[
+                    { value: "employee", label: "Employee (Caller)" },
+                    { value: "admin", label: "Admin" },
+                  ]}
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-charcoal">
+                Reset Password (optional)
+              </label>
+              <input
+                type="password"
+                minLength={6}
+                placeholder="Leave blank to keep current password"
+                value={editForm.new_password}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, new_password: e.target.value })
+                }
+                className="swb-input py-2 text-sm"
+              />
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="flex-1 rounded-xl border border-hairline bg-paper py-2.5 text-sm font-semibold text-ink hover:bg-lilac"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="flex-1 rounded-xl bg-violet-700 py-2.5 text-sm font-semibold text-white hover:bg-violet-800 disabled:opacity-60"
+              >
+                {savingEdit ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
           </form>
         </div>
       )}
