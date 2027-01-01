@@ -9,6 +9,7 @@ import {
   PhoneCall,
   Handshake,
   CheckSquare,
+  Target,
   UserCheck,
   ShieldCheck,
   LogOut,
@@ -55,7 +56,10 @@ export function AppShell({
     { href: "/queue", label: "Queue", icon: PhoneCall },
     { href: "/deals", label: "Deals", icon: Handshake },
     ...(isFounder
-      ? [{ href: "/tasks", label: "Tasks", icon: CheckSquare }]
+      ? [
+          { href: "/tasks", label: "Tasks", icon: CheckSquare },
+          { href: "/goals", label: "2027 Goals", icon: Target },
+        ]
       : []),
     { href: "/profile", label: "Profile", icon: UserCheck },
     ...(isAdminOrFounder
