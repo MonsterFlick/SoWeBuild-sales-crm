@@ -534,6 +534,11 @@ export function QueueClient({ user }: { user: ShellUser }) {
                           {lead.vertical.name}
                         </span>
                       )}
+                      {lead.city && (
+                        <span className="inline-flex items-center rounded-full border border-hairline bg-paper px-2.5 py-0.5 text-[11px] font-semibold text-charcoal">
+                          {lead.city}
+                        </span>
+                      )}
                       {!lead.has_website ? (
                         <span className="inline-flex items-center rounded-full border border-mint-border bg-mint-bg px-2.5 py-0.5 text-[11px] font-semibold text-mint">
                           No Website

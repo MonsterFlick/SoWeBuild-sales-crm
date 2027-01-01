@@ -14,28 +14,52 @@ let cachedFacets: {
   whatsappTemplates: unknown;
 } | null = null;
 
+const KNOWN_CITIES = [
+  "Dombivli",
+  "Kalyan",
+  "Mumbai",
+  "Navi Mumbai",
+  "Pune",
+  "Thane",
+  "Nashik",
+  "Nagpur",
+  "Surat",
+  "Ahmedabad",
+  "Bengaluru",
+  "Hyderabad",
+  "Delhi",
+  "Jaipur",
+  "Indore",
+  "Vadodara",
+  "Goa",
+];
+
 async function getFacets(supabase: ReturnType<typeof getSupabaseAdmin>) {
   if (cachedFacets && Date.now() < cachedFacets.expiresAt) {
     return cachedFacets;
   }
-  const [{ data: settingsRows }, { data: verticals }, { data: cityRows }] =
+  const [{ data: settingsRows }, { data: verticals }, cityChecks] =
     await Promise.all([
       supabase.from("crm_settings").select("key, value"),
       supabase
         .from("crm_verticals")
         .select("id, slug, name, rate")
         .order("rate", { ascending: false }),
-      supabase
-        .from("crm_leads")
-        .select("city")
-        .not("city", "is", null)
-        .limit(5000),
+      Promise.all(
+        KNOWN_CITIES.map(async (city) => {
+          const { count } = await supabase
+            .from("crm_leads")
+            .select("id", { count: "exact", head: true })
+            .eq("city", city);
+          return (count ?? 0) > 0 ? city : null;
+        })
+      ),
     ]);
 
   const settingsMap = new Map((settingsRows ?? []).map((s) => [s.key, s.value]));
-  const cities = Array.from(
-    new Set((cityRows ?? []).map((r) => r.city).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b));
+  const cities = cityChecks
+    .filter((c): c is string => Boolean(c))
+    .sort((a, b) => a.localeCompare(b));
 
   cachedFacets = {
     expiresAt: Date.now() + FACET_TTL_MS,
